@@ -1,3 +1,14 @@
+# Discord servers used for per-user synchronization: nicknames, bans and the LuckPerms contexts
+# Group <-> role synchronization doesn't need this, it works with whichever servers the configured role ids belong to
+#
+# SynchronizationDiscordServers: list of Discord server ids, the bot has to be in all of them
+#                                example: ["123456789012345678", "234567890123456789"]
+#                                leave it empty ([]) for the original behaviour: only the main server is used
+#                                bans: when set, bans in any of these servers are synchronized and the Minecraft ban is only lifted
+#                                once the user isn't banned in any of them
+#
+SynchronizationDiscordServers: []
+
 # Synkronisering av kallenavn - Minecraft -> Discord
 # Kan styres per spiller ved bruk av 'discordsrv.nicknamesync'-tillatelsen (som blir gitt som standard)
 #

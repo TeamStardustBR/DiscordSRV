@@ -24,6 +24,8 @@ import github.scarsz.discordsrv.Debug;
 import github.scarsz.discordsrv.DiscordSRV;
 import github.scarsz.discordsrv.util.DiscordUtil;
 import github.scarsz.discordsrv.util.SchedulerUtil;
+import net.dv8tion.jda.api.entities.Guild;
+import net.dv8tion.jda.api.entities.Member;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.event.EventHandler;
@@ -51,7 +53,22 @@ public class PlayerBanListener implements Listener {
                     }
 
                     DiscordSRV.debug(Debug.MINECRAFT_TO_DISCORD, "Handling ban for player " + event.getPlayer().getName() + " (" + event.getPlayer().getUniqueId() + ")");
-                    DiscordUtil.banMember(DiscordUtil.getMemberById(DiscordSRV.getPlugin().getAccountLinkManager().getDiscordIdBypassCache(event.getPlayer().getUniqueId())));
+                    String discordId = DiscordSRV.getPlugin().getAccountLinkManager().getDiscordIdBypassCache(event.getPlayer().getUniqueId());
+                    if (DiscordSRV.getPlugin().hasCustomSynchronizationGuilds()) {
+                        // ban the user in every synchronization Discord server they are in
+                        if (discordId != null) {
+                            for (Guild guild : DiscordSRV.getPlugin().getSynchronizationGuilds()) {
+                                Member member = guild.getMemberById(discordId);
+                                if (member != null) {
+                                    DiscordUtil.banMember(member);
+                                } else {
+                                    DiscordSRV.debug(Debug.MINECRAFT_TO_DISCORD, "Not banning " + discordId + " in " + guild + " because they aren't a member");
+                                }
+                            }
+                        }
+                    } else {
+                        DiscordUtil.banMember(DiscordUtil.getMemberById(discordId));
+                    }
                 }
             }
         }, 20);
@@ -68,11 +85,14 @@ public class PlayerBanListener implements Listener {
             String discordId = DiscordSRV.getPlugin().getAccountLinkManager().getDiscordIdBypassCache(event.getPlayer().getUniqueId());
             if (discordId == null) return;
 
-            DiscordSRV.getPlugin().getMainGuild().retrieveBanById(discordId)
-                    .queue(ban -> {
-                        DiscordSRV.info("Unbanning player " + event.getPlayer().getName() + " from Discord (ID " + discordId + ") because they aren't banned on the server");
-                        DiscordSRV.getPlugin().getMainGuild().unban(discordId).queue();
-                    }, failure -> DiscordSRV.debug(Debug.MINECRAFT_TO_DISCORD, "Failed to check if player " + event.getPlayer().getName() + " is banned in Discord: " + failure.getMessage()));
+            // the main Discord server, or every synchronization Discord server when they are configured
+            for (Guild guild : DiscordSRV.getPlugin().getSynchronizationGuilds()) {
+                guild.retrieveBanById(discordId)
+                        .queue(ban -> {
+                            DiscordSRV.info("Unbanning player " + event.getPlayer().getName() + " from Discord (ID " + discordId + ") because they aren't banned on the server");
+                            guild.unban(discordId).queue();
+                        }, failure -> DiscordSRV.debug(Debug.MINECRAFT_TO_DISCORD, "Failed to check if player " + event.getPlayer().getName() + " is banned in " + guild + ": " + failure.getMessage()));
+            }
         });
     }
 

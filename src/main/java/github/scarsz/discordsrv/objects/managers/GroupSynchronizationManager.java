@@ -193,56 +193,64 @@ public class GroupSynchronizationManager extends ListenerAdapter implements List
             return;
         }
 
-        for (Map.Entry<String, String> entry : DiscordSRV.getPlugin().getGroupSynchronizables().entrySet()) {
-            String groupName = entry.getKey();
-            String roleId = entry.getValue();
+        for (Map.Entry<String, List<String>> entry : DiscordSRV.getPlugin().getGroupSynchronizablesMulti().entrySet()) {
+            final String groupName = entry.getKey();
 
             if (StringUtils.isBlank(groupName)) continue;
-            if (StringUtils.isBlank(roleId.replace("0", ""))) continue;
 
-            Role role = DiscordUtil.getRole(roleId);
-            if (role == null) {
-                synchronizationSummary.add("Tried to sync role " + roleId + " but could not find role");
-                continue;
-            }
+            // A group can be synchronized with several roles, possibly in different Discord servers.
+            // Work out which of them can be used and whether the user has each of them
+            Map<Role, Boolean> hasRoleByRole = new LinkedHashMap<>();
+            for (String roleId : entry.getValue()) {
+                if (StringUtils.isBlank(roleId.replace("0", ""))) continue;
 
-            if (role.isPublicRole()) {
-                synchronizationSummary.add("Skipping role " + roleId + " because it's a Guild's public role");
-                continue;
-            }
-
-            Guild guild = role.getGuild();
-
-            // get the member, from cache if it's there otherwise from Discord
-            Set<String> membersNotInGuild = membersNotInGuilds.computeIfAbsent(guild.getId(), key -> new HashSet<>());
-            if (guild.getMember(user) != null) membersNotInGuild.remove(user.getId()); // is in cache, so is in the server too
-            if (membersNotInGuild.contains(user.getId())) {
-                synchronizationSummary.add("Tried to sync role " + role + " but the user wasn't a member in the guild the role is in (cached)");
-                continue;
-            }
-
-            Member member;
-            try {
-                member = guild.retrieveMember(user, false).complete();
-            } catch (ErrorResponseException e) {
-                if (e.getErrorResponse() == ErrorResponse.UNKNOWN_MEMBER) {
-                    membersNotInGuild.add(user.getId());
-                    synchronizationSummary.add("Tried to sync role " + role + " but the user wasn't a member in the guild the role is in (Discord response)");
+                Role role = DiscordUtil.getRole(roleId);
+                if (role == null) {
+                    synchronizationSummary.add("Tried to sync role " + roleId + " but could not find role");
                     continue;
                 }
-                DiscordSRV.error(e);
-                continue;
+
+                if (role.isPublicRole()) {
+                    synchronizationSummary.add("Skipping role " + roleId + " because it's a Guild's public role");
+                    continue;
+                }
+
+                Guild guild = role.getGuild();
+
+                // get the member, from cache if it's there otherwise from Discord
+                Set<String> membersNotInGuild = membersNotInGuilds.computeIfAbsent(guild.getId(), key -> new HashSet<>());
+                if (guild.getMember(user) != null) membersNotInGuild.remove(user.getId()); // is in cache, so is in the server too
+                if (membersNotInGuild.contains(user.getId())) {
+                    synchronizationSummary.add("Tried to sync role " + role + " but the user wasn't a member in the guild the role is in (cached)");
+                    continue;
+                }
+
+                Member member;
+                try {
+                    member = guild.retrieveMember(user, false).complete();
+                } catch (ErrorResponseException e) {
+                    if (e.getErrorResponse() == ErrorResponse.UNKNOWN_MEMBER) {
+                        membersNotInGuild.add(user.getId());
+                        synchronizationSummary.add("Tried to sync role " + role + " but the user wasn't a member in the guild the role is in (Discord response)");
+                        continue;
+                    }
+                    DiscordSRV.error(e);
+                    continue;
+                }
+                if (member == null) {
+                    // this is treated below as if they do not have the role
+                    synchronizationSummary.add("Tried to sync " + role + " but could not find " + user + " in the role's Discord server, treating it as if they don't have the role");
+                }
+
+                hasRoleByRole.put(role, member != null && member.getRoles().contains(role));
             }
-            if (member == null) {
-                // this is treated below as if they do not have the role
-                synchronizationSummary.add("Tried to sync " + role + " but could not find " + user + " in the role's Discord server, treating it as if they don't have the role");
-            }
+            if (hasRoleByRole.isEmpty()) continue; // nothing usable to sync for this group
 
             String[] playerGroups;
             try {
                 playerGroups = getPermissions().getPlayerGroups(null, player);
                 if (playerGroups == null) {
-                    synchronizationSummary.add("Tried to sync {" + role + ":" + groupName + "} but Vault returned null as the player's groups (Player is " + (player.isOnline() ? "online" : "offline") + ")");
+                    synchronizationSummary.add("Tried to sync {" + hasRoleByRole.keySet() + ":" + groupName + "} but Vault returned null as the player's groups (Player is " + (player.isOnline() ? "online" : "offline") + ")");
                     continue;
                 }
             } catch (Throwable t) {
@@ -279,85 +287,55 @@ public class GroupSynchronizationManager extends ListenerAdapter implements List
                 continue;
             }
 
-            boolean hasRole = member != null && member.getRoles().contains(role);
-            boolean roleIsManaged = role.isManaged();
-            // Managed roles cannot be given or taken, so it will be Discord -> Minecraft only
-            if (roleIsManaged && minecraftIsStrictlyAuthoritative) {
-                synchronizationSummary.add("Tried to sync {" + role + ":" + groupName + "} to Discord but the role is managed and Minecraft is strictly authoritative");
-                continue;
-            }
-            // Determine if Minecraft is authoritative in the synchronization.
-            boolean minecraftIsAuthoritative = minecraftIsStrictlyAuthoritative
-                || (!roleIsManaged
-                    && !discordIsStrictlyAuthoritative
-                    && (direction == SyncDirection.AUTHORITATIVE ? DiscordSRV.config().getBoolean("GroupRoleSynchronizationMinecraftIsAuthoritative") : direction == SyncDirection.TO_DISCORD));
-
-            if (hasGroup == hasRole) {
-                // both sides agree, no changes necessary
-                (hasGroup ? bothSidesTrue : bothSidesFalse).add("{" + groupName + ":" + role + "}" + (roleIsManaged ? " (Managed Role)" : ""));
-            } else if (!hasGroup) { // !hasGroup && hasRole
-                if (minecraftIsAuthoritative) {
-                    roleChanges.computeIfAbsent(role.getGuild(), g -> new HashMap<>())
-                            .computeIfAbsent("remove", s -> new HashSet<>())
-                            .add(role);
-                    synchronizationSummary.add("{" + groupName + ":" + role + "} removes Discord role");
-                } else {
-                    boolean luckPerms = PluginUtil.pluginHookIsEnabled("LuckPerms");
-                    List<String> additions = justModifiedGroups.computeIfAbsent(player.getUniqueId(), key -> new HashMap<>()).computeIfAbsent("add", key -> new ArrayList<>());
-                    Runnable runnable = () -> {
-                        try {
-                            String[] serverGroups = getPermissions().getGroups();
-                            if (ArrayUtils.contains(serverGroups, groupName)) {
-                                if (!getPermissions().playerAddGroup(null, player, groupName)) {
-                                    DiscordSRV.debug(Debug.GROUP_SYNC, "Synchronization #" + id + " for {" + player.getName() + ":" + user + "} failed: adding group " + groupName + ", returned a failure");
-                                    additions.remove(groupName);
-                                }
-                            } else {
-                                DiscordSRV.debug(Debug.GROUP_SYNC, "Synchronization #" + id + " for {" + player.getName() + ":" + user + "} failed: group " + groupName + " doesn't exist (Server's Groups: " + Arrays.toString(serverGroups) + ")");
-                            }
-                        } catch (Throwable t) {
-                            vaultError("Could not add a player to a group", t);
-                        }
-                    };
-                    if (luckPerms) {
-                        additions.add(groupName);
-                        runnable.run();
-                    } else {
-                        SchedulerUtil.runTask(DiscordSRV.getPlugin(), runnable);
-                    }
-                    synchronizationSummary.add("{" + groupName + ":" + role + "} adds Minecraft group" + (roleIsManaged ? " (Managed Role)" : ""));
+            // Decide, for each role, who has the final say (Minecraft or Discord)
+            List<GroupRoleSyncPlanner.RoleState<Role>> roleStates = new ArrayList<>();
+            for (Map.Entry<Role, Boolean> roleEntry : hasRoleByRole.entrySet()) {
+                Role role = roleEntry.getKey();
+                boolean roleIsManaged = role.isManaged();
+                // Managed roles cannot be given or taken, so it will be Discord -> Minecraft only
+                if (roleIsManaged && minecraftIsStrictlyAuthoritative) {
+                    synchronizationSummary.add("Tried to sync {" + role + ":" + groupName + "} to Discord but the role is managed and Minecraft is strictly authoritative");
+                    continue;
                 }
-            } else { // hasGroup && !hasRole
-                if (minecraftIsAuthoritative) {
-                    roleChanges.computeIfAbsent(role.getGuild(), g -> new HashMap<>())
-                            .computeIfAbsent("add", s -> new HashSet<>())
-                            .add(role);
-                    synchronizationSummary.add("{" + groupName + ":" + role + "} adds Discord role");
+                // Determine if Minecraft is authoritative in the synchronization.
+                boolean minecraftIsAuthoritative = minecraftIsStrictlyAuthoritative
+                    || (!roleIsManaged
+                        && !discordIsStrictlyAuthoritative
+                        && (direction == SyncDirection.AUTHORITATIVE ? DiscordSRV.config().getBoolean("GroupRoleSynchronizationMinecraftIsAuthoritative") : direction == SyncDirection.TO_DISCORD));
+                roleStates.add(new GroupRoleSyncPlanner.RoleState<>(role, roleEntry.getValue(), minecraftIsAuthoritative));
+            }
+
+            // Roles where Minecraft decides follow the group. Roles where Discord decides give the group
+            // to the player if they have ANY of those roles (in any of the Discord servers)
+            GroupRoleSyncPlanner.Plan<Role> plan = GroupRoleSyncPlanner.plan(hasGroup, roleStates);
+
+            for (Role role : plan.unchangedBothTrue) {
+                bothSidesTrue.add("{" + groupName + ":" + role + "}" + (role.isManaged() ? " (Managed Role)" : ""));
+            }
+            for (Role role : plan.unchangedBothFalse) {
+                bothSidesFalse.add("{" + groupName + ":" + role + "}" + (role.isManaged() ? " (Managed Role)" : ""));
+            }
+            for (Role role : plan.rolesToRemove) {
+                roleChanges.computeIfAbsent(role.getGuild(), g -> new HashMap<>())
+                        .computeIfAbsent("remove", s -> new HashSet<>())
+                        .add(role);
+                synchronizationSummary.add("{" + groupName + ":" + role + "} removes Discord role");
+            }
+            for (Role role : plan.rolesToAdd) {
+                roleChanges.computeIfAbsent(role.getGuild(), g -> new HashMap<>())
+                        .computeIfAbsent("add", s -> new HashSet<>())
+                        .add(role);
+                synchronizationSummary.add("{" + groupName + ":" + role + "} adds Discord role");
+            }
+
+            if (plan.groupAction != GroupRoleSyncPlanner.GroupAction.NONE) {
+                String managedNote = plan.discordDecidedRoles.stream().anyMatch(Role::isManaged) ? " (Managed Role)" : "";
+                if (plan.groupAction == GroupRoleSyncPlanner.GroupAction.ADD) {
+                    addMinecraftGroup(player, user, groupName, id);
+                    synchronizationSummary.add("{" + groupName + ":" + plan.discordDecidedRoles + "} adds Minecraft group" + managedNote);
                 } else {
-                    boolean luckPerms = PluginUtil.pluginHookIsEnabled("LuckPerms");
-                    List<String> removals = justModifiedGroups.computeIfAbsent(player.getUniqueId(), key -> new HashMap<>()).computeIfAbsent("remove", key -> new ArrayList<>());
-                    Runnable runnable = () -> {
-                        try {
-                            if (getPermissions().playerInGroup(null, player, groupName)) {
-                                if (!getPermissions().playerRemoveGroup(null, player, groupName)) {
-                                    DiscordSRV.debug(Debug.GROUP_SYNC, "Synchronization #" + id + " for {" + player.getName() + ":" + user + "} failed: removing group " + groupName + " returned a failure");
-                                    removals.add(groupName);
-                                }
-                            } else {
-                                DiscordSRV.debug(Debug.GROUP_SYNC, "Synchronization #" + id + " for {" + player.getName() + ":" + user + "} failed: player is not in group \"" + groupName + "\"");
-                                removals.add(groupName);
-                            }
-                        } catch (Throwable t) {
-                            vaultError("Could not remove a player from a group", t);
-                        }
-                    };
-                    if (luckPerms) {
-                        removals.add(groupName);
-                        runnable.run();
-                    } else {
-                        SchedulerUtil.runTask(DiscordSRV.getPlugin(), runnable);
-                    }
-                    synchronizationSummary.add("{" + groupName + ":" + role + "} removes Minecraft group" + (roleIsManaged ? " (Managed Role)" : ""));
+                    removeMinecraftGroup(player, user, groupName, id);
+                    synchronizationSummary.add("{" + groupName + ":" + plan.discordDecidedRoles + "} removes Minecraft group" + managedNote);
                 }
             }
         }
@@ -375,13 +353,15 @@ public class GroupSynchronizationManager extends ListenerAdapter implements List
 
         if (addLinkedRole) {
             try {
-                Role role = DiscordUtil.resolveRole(DiscordSRV.config().getString("MinecraftDiscordAccountLinkedRoleNameToAddUserTo"));
-                if (role != null) {
+                List<Role> linkedRoles = DiscordSRV.getPlugin().getLinkedRoles();
+                if (linkedRoles.isEmpty()) {
+                    DiscordSRV.debug(Debug.GROUP_SYNC, "Couldn't add user to null (\"linked\") role to " + player.getName());
+                }
+                // one linked role per Discord server (changes are applied per server below)
+                for (Role role : linkedRoles) {
                     roleChanges.computeIfAbsent(role.getGuild(), guild -> new HashMap<>())
                             .computeIfAbsent("add", s -> new HashSet<>())
                             .add(role);
-                } else {
-                    DiscordSRV.debug(Debug.GROUP_SYNC, "Couldn't add user to null (\"linked\") role to " + player.getName());
                 }
             } catch (Throwable t) {
                 DiscordSRV.debug(Debug.GROUP_SYNC, "Couldn't add \"linked\" role to " + player.getName() + " due to exception: " + ExceptionUtils.getMessage(t));
@@ -513,6 +493,58 @@ public class GroupSynchronizationManager extends ListenerAdapter implements List
         players.forEach(player -> resync(player, direction, cause));
     }
 
+    private void addMinecraftGroup(OfflinePlayer player, User user, String groupName, int id) {
+        boolean luckPerms = PluginUtil.pluginHookIsEnabled("LuckPerms");
+        List<String> additions = justModifiedGroups.computeIfAbsent(player.getUniqueId(), key -> new HashMap<>()).computeIfAbsent("add", key -> new ArrayList<>());
+        Runnable runnable = () -> {
+            try {
+                String[] serverGroups = getPermissions().getGroups();
+                if (ArrayUtils.contains(serverGroups, groupName)) {
+                    if (!getPermissions().playerAddGroup(null, player, groupName)) {
+                        DiscordSRV.debug(Debug.GROUP_SYNC, "Synchronization #" + id + " for {" + player.getName() + ":" + user + "} failed: adding group " + groupName + ", returned a failure");
+                        additions.remove(groupName);
+                    }
+                } else {
+                    DiscordSRV.debug(Debug.GROUP_SYNC, "Synchronization #" + id + " for {" + player.getName() + ":" + user + "} failed: group " + groupName + " doesn't exist (Server's Groups: " + Arrays.toString(serverGroups) + ")");
+                }
+            } catch (Throwable t) {
+                vaultError("Could not add a player to a group", t);
+            }
+        };
+        if (luckPerms) {
+            additions.add(groupName);
+            runnable.run();
+        } else {
+            SchedulerUtil.runTask(DiscordSRV.getPlugin(), runnable);
+        }
+    }
+
+    private void removeMinecraftGroup(OfflinePlayer player, User user, String groupName, int id) {
+        boolean luckPerms = PluginUtil.pluginHookIsEnabled("LuckPerms");
+        List<String> removals = justModifiedGroups.computeIfAbsent(player.getUniqueId(), key -> new HashMap<>()).computeIfAbsent("remove", key -> new ArrayList<>());
+        Runnable runnable = () -> {
+            try {
+                if (getPermissions().playerInGroup(null, player, groupName)) {
+                    if (!getPermissions().playerRemoveGroup(null, player, groupName)) {
+                        DiscordSRV.debug(Debug.GROUP_SYNC, "Synchronization #" + id + " for {" + player.getName() + ":" + user + "} failed: removing group " + groupName + " returned a failure");
+                        removals.add(groupName);
+                    }
+                } else {
+                    DiscordSRV.debug(Debug.GROUP_SYNC, "Synchronization #" + id + " for {" + player.getName() + ":" + user + "} failed: player is not in group \"" + groupName + "\"");
+                    removals.add(groupName);
+                }
+            } catch (Throwable t) {
+                vaultError("Could not remove a player from a group", t);
+            }
+        };
+        if (luckPerms) {
+            removals.add(groupName);
+            runnable.run();
+        } else {
+            SchedulerUtil.runTask(DiscordSRV.getPlugin(), runnable);
+        }
+    }
+
     public void removeSynchronizables(OfflinePlayer player) {
         if (!DiscordSRV.config().getBoolean("GroupRoleSynchronizationMinecraftIsAuthoritative")) {
             // Discord is authoritative, remove minecraft groups
@@ -520,7 +552,7 @@ public class GroupSynchronizationManager extends ListenerAdapter implements List
 
             List<String> fail = new ArrayList<>();
             List<String> success = new ArrayList<>();
-            for (String group : DiscordSRV.getPlugin().getGroupSynchronizables().keySet()) {
+            for (String group : DiscordSRV.getPlugin().getGroupSynchronizablesMulti().keySet()) {
                 if (permission.playerInGroup(null, player, group)) {
                     if (permission.playerRemoveGroup(null, player, group)) {
                         success.add(group);
@@ -540,19 +572,20 @@ public class GroupSynchronizationManager extends ListenerAdapter implements List
         User user = DiscordUtil.getUserById(userId);
         if (user != null) {
             Map<Guild, Set<Role>> roles = new HashMap<>();
-            DiscordSRV.getPlugin().getGroupSynchronizables().values().stream()
+            DiscordSRV.getPlugin().getGroupSynchronizablesMulti().values().stream()
+                    .flatMap(List::stream)
                     .map(DiscordUtil::getRole)
                     .filter(Objects::nonNull)
                     .forEach(role -> roles.computeIfAbsent(role.getGuild(), guild -> new HashSet<>()).add(role));
 
             try {
-                // remove user from linked role
-                String linkRole = DiscordSRV.config().getString("MinecraftDiscordAccountLinkedRoleNameToAddUserTo");
-                Role role = StringUtils.isNotBlank(linkRole) ? DiscordUtil.resolveRole(linkRole) : null;
-                if (role != null) {
-                    roles.computeIfAbsent(role.getGuild(), guild -> new HashSet<>()).add(role);
-                } else {
+                // remove user from the linked role(s), in every Discord server they are configured for
+                List<Role> linkedRoles = DiscordSRV.getPlugin().getLinkedRoles();
+                if (linkedRoles.isEmpty()) {
                     DiscordSRV.debug(Debug.GROUP_SYNC, "Couldn't remove user from null \"linked\" role");
+                }
+                for (Role linkedRole : linkedRoles) {
+                    roles.computeIfAbsent(linkedRole.getGuild(), guild -> new HashSet<>()).add(linkedRole);
                 }
             } catch (Throwable t) {
                 DiscordSRV.debug(Debug.GROUP_SYNC, "Failed to remove \"linked\" role from " + player.getName() + " during unlink: " + ExceptionUtils.getMessage(t));
@@ -591,7 +624,9 @@ public class GroupSynchronizationManager extends ListenerAdapter implements List
     private void onGuildMemberRolesChanged(String type, Member member, List<Role> roles) {
         if (!DiscordSRV.getPlugin().isGroupRoleSynchronizationEnabled()) return;
         List<Role> checkRoles = new ArrayList<>(roles);
-        Collection<String> validRoleIds = DiscordSRV.getPlugin().getGroupSynchronizables().values();
+        Collection<String> validRoleIds = DiscordSRV.getPlugin().getGroupSynchronizablesMulti().values().stream()
+                .flatMap(List::stream)
+                .collect(Collectors.toSet());
         checkRoles.removeIf(role -> !validRoleIds.contains(role.getId()));
         if (checkRoles.isEmpty()) return; // none of the changed roles were ones that would be synchronized
         if (justModifiedRoles.containsKey(member)) {

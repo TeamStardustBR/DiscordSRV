@@ -1,3 +1,14 @@
+# Discord servers used for per-user synchronization: nicknames, bans and the LuckPerms contexts
+# Group <-> role synchronization doesn't need this, it works with whichever servers the configured role ids belong to
+#
+# SynchronizationDiscordServers: list of Discord server ids, the bot has to be in all of them
+#                                example: ["123456789012345678", "234567890123456789"]
+#                                leave it empty ([]) for the original behaviour: only the main server is used
+#                                bans: when set, bans in any of these servers are synchronized and the Minecraft ban is only lifted
+#                                once the user isn't banned in any of them
+#
+SynchronizationDiscordServers: []
+
 # Minecraft -> Discord nickname synchronization
 # Can be controlled per player through the use of the 'discordsrv.nicknamesync' permission (granted by default)
 #
@@ -24,6 +35,10 @@ NicknameSynchronizationFormat: "%displayname%"
 # GroupRoleSynchronizationGroupsAndRolesToSync: these are roles/groups you'd like synchronized between Discord and Minecraft
 #                                               {"MC_GROUP_NAME": "DISCORD_ROLE_ID"} is the format to go by when adding more group/role pairs
 #                                               to get your Discord guild's role IDs, run "/discord debug" and look at the first section
+#                                               A group can also point to SEVERAL roles, including roles from different Discord servers
+#                                               (the bot has to be in all of them): {"MC_GROUP_NAME": ["ROLE_ID_IN_SERVER_A", "ROLE_ID_IN_SERVER_B"]}
+#                                               Minecraft -> Discord: every listed role follows the group
+#                                               Discord -> Minecraft: the player is in the group if they have ANY of the listed roles
 # GroupRoleSynchronizationMinecraftIsAuthoritative: whether Minecraft group changes override Discord role changes
 # GroupRoleSynchronizationOneWay: whether to synchronise only one way, the way it is synchronised depends on the value
 #                                 of GroupRoleSynchronizationMinecraftIsAuthoritative.

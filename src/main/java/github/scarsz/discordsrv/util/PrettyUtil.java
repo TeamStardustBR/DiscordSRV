@@ -39,7 +39,7 @@ public class PrettyUtil {
     public static String beautify(User user, String noUsernameFormat, boolean includeId) {
         if (user == null) return noUsernameFormat;
 
-        Member member = DiscordSRV.getPlugin().getMainGuild().getMember(user);
+        Member member = DiscordSRV.getPlugin().getSynchronizationMember(user);
 
         return member != null
                 ? member.getEffectiveName() + (includeId ? " (#" + user.getId() + ")" : "")

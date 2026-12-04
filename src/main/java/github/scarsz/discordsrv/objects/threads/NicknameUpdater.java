@@ -35,6 +35,7 @@ import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
@@ -66,7 +67,7 @@ public class NicknameUpdater extends Thread {
                     continue;
                 }
 
-                Guild guild = DiscordSRV.getPlugin().getMainGuild();
+                List<Guild> guilds = DiscordSRV.getPlugin().getSynchronizationGuilds();
                 for (Player onlinePlayer : PlayerUtil.getOnlinePlayers()) {
                     String playerName = onlinePlayer.getName();
                     // skip vanished players
@@ -87,29 +88,33 @@ public class NicknameUpdater extends Thread {
                         continue;
                     }
 
-                    if (guild.getMember(linkedUser) != null) nonMembers.remove(linkedUser.getId());
-                    if (nonMembers.contains(linkedUser.getId())) {
-                        DiscordSRV.debug(Debug.NICKNAME_SYNC, linkedUser.getName() + " is not in the Main guild, not setting nickname");
-                        continue;
-                    }
-
-                    // get the member, from cache if it's there otherwise from Discord
-                    Member member;
-                    try {
-                        member = guild.retrieveMember(linkedUser, false).complete();
-                    } catch (ErrorResponseException e) {
-                        if (e.getErrorResponse() == ErrorResponse.UNKNOWN_MEMBER) {
-                            nonMembers.add(linkedUser.getId());
+                    // the nickname is set in every synchronization Discord server the user is in
+                    for (Guild guild : guilds) {
+                        String nonMemberKey = guild.getId() + ":" + linkedUser.getId();
+                        if (guild.getMember(linkedUser) != null) nonMembers.remove(nonMemberKey);
+                        if (nonMembers.contains(nonMemberKey)) {
+                            DiscordSRV.debug(Debug.NICKNAME_SYNC, linkedUser.getName() + " is not in " + guild + ", not setting nickname");
                             continue;
                         }
-                        throw e;
-                    }
-                    if (member == null) {
-                        DiscordSRV.debug(Debug.NICKNAME_SYNC, linkedUser.getName() + " is not in the Main guild, not setting nickname");
-                        continue;
-                    }
 
-                    setNickname(member, onlinePlayer);
+                        // get the member, from cache if it's there otherwise from Discord
+                        Member member;
+                        try {
+                            member = guild.retrieveMember(linkedUser, false).complete();
+                        } catch (ErrorResponseException e) {
+                            if (e.getErrorResponse() == ErrorResponse.UNKNOWN_MEMBER) {
+                                nonMembers.add(nonMemberKey);
+                                continue;
+                            }
+                            throw e;
+                        }
+                        if (member == null) {
+                            DiscordSRV.debug(Debug.NICKNAME_SYNC, linkedUser.getName() + " is not in " + guild + ", not setting nickname");
+                            continue;
+                        }
+
+                        setNickname(member, onlinePlayer);
+                    }
                 }
             }
 
@@ -119,6 +124,22 @@ public class NicknameUpdater extends Thread {
                 DiscordSRV.debug(Debug.NICKNAME_SYNC, "Broke from Nickname Updater thread: sleep interrupted");
                 return;
             }
+        }
+    }
+
+    /**
+     * Sets the nickname of a Discord user in every Discord server nickname synchronization applies to.
+     */
+    public void setNickname(String discordId, OfflinePlayer offlinePlayer) {
+        if (discordId == null) return;
+
+        if (!DiscordSRV.getPlugin().hasCustomSynchronizationGuilds()) {
+            setNickname(DiscordUtil.getMemberById(discordId), offlinePlayer);
+            return;
+        }
+        for (Guild guild : DiscordSRV.getPlugin().getSynchronizationGuilds()) {
+            Member member = guild.getMemberById(discordId);
+            if (member != null) setNickname(member, offlinePlayer);
         }
     }
 

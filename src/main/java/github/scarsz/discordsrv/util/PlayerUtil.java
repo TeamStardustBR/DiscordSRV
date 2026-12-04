@@ -133,7 +133,7 @@ public class PlayerUtil {
                             if (StringUtils.isNotBlank(possibleId) && StringUtils.isNumeric(possibleId) && s.startsWith("<@") && s.endsWith(">")) {
                                 User possibleUser = DiscordUtil.getUserById(possibleId);
                                 if (possibleUser == null) return s;
-                                return "@" + DiscordSRV.getPlugin().getMainGuild().getMember(possibleUser).getEffectiveName();
+                                return "@" + DiscordSRV.getPlugin().getSynchronizationEffectiveName(possibleUser);
                             } else {
                                 return s;
                             }

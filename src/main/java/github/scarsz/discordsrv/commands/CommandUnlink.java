@@ -127,7 +127,8 @@ public class CommandUnlink {
                     String targetUsername = joinedTarget.contains("#") ? joinedTarget.split("#")[0] : joinedTarget;
                     String discriminator = joinedTarget.contains("#") ? joinedTarget.split("#")[1] : "";
 
-                    Set<User> matches = DiscordSRV.getPlugin().getMainGuild().getMembers().stream()
+                    Set<User> matches = DiscordSRV.getPlugin().getSynchronizationGuilds().stream()
+                            .flatMap(g -> g.getMembers().stream())
                             .filter(member -> member.getUser().getName().equalsIgnoreCase(targetUsername)
                                     || (member.getNickname() != null && member.getNickname().equalsIgnoreCase(targetUsername)))
                             .filter(member -> member.getUser().getDiscriminator().contains(discriminator))

@@ -409,7 +409,9 @@ public class DiscordSRV extends JavaPlugin {
         config.addSource(DiscordSRV.class, "linking", getLinkingFile());
         config.addSource(DiscordSRV.class, "synchronization", getSynchronizationFile());
         config.addSource(DiscordSRV.class, "alerts", getAlertsFile());
-        String languageCode = System.getProperty("user.language").toUpperCase();
+        // Neste fork o idioma padrão dos arquivos gerados é o português (pt).
+        // Para gerar os arquivos em outro idioma na primeira vez, inicie o servidor com -Ddiscordsrv.language=<código>, ex.: -Ddiscordsrv.language=en
+        String languageCode = System.getProperty("discordsrv.language", "pt").toUpperCase();
         Language language = null;
         try {
             Language lang = Language.valueOf(languageCode);
@@ -450,7 +452,7 @@ public class DiscordSRV extends JavaPlugin {
             Class<?> descriptionClass = description.getClass();
 
             List<org.bukkit.permissions.Permission> permissions = new ArrayList<>(description.getPermissions());
-            for (String s : getGroupSynchronizables().keySet()) {
+            for (String s : getGroupSynchronizablesMulti().keySet()) {
                 permissions.add(new org.bukkit.permissions.Permission("discordsrv.sync." + s, null, PermissionDefault.FALSE));
                 permissions.add(new org.bukkit.permissions.Permission("discordsrv.sync.deny." + s, null, PermissionDefault.FALSE));
             }
@@ -1288,7 +1290,7 @@ public class DiscordSRV extends JavaPlugin {
                 if (config().getBoolean("Experiment_MCDiscordReserializer_ToDiscord")) put("MC -> Discord Reserializer", 1);
                 if (config().getBoolean("Experiment_MCDiscordReserializer_InBroadcast")) put("Broadcast Reserializer", 1);
                 if (config().getBoolean("Experiment_WebhookChatMessageDelivery")) put("Webhooks", 1);
-                if (config().getMap("GroupRoleSynchronizationGroupsAndRolesToSync").values().stream().anyMatch(s -> s.toString().replace("0", "").length() > 0)) put("Group -> role synchronization", 1);
+                if (isGroupRoleSynchronizationEnabled(false)) put("Group -> role synchronization", 1);
                 if (config().getBoolean("Voice enabled")) put("Voice", 1);
                 if (config().getBoolean("Require linked account to play.Enabled")) {
                     put("Require linked account to play", 1);
@@ -2222,11 +2224,143 @@ public class DiscordSRV extends JavaPlugin {
                 .findFirst().orElse(null);
     }
 
+    /**
+     * @return the configured Minecraft group -> Discord role synchronizations, with only <b>one</b> role per group
+     * (the first one listed). Kept for backwards compatibility with other plugins using this method;
+     * use {@link #getGroupSynchronizablesMulti()} to get every role of every group.
+     */
     public Map<String, String> getGroupSynchronizables() {
-        HashMap<String, String> map = new HashMap<>();
-        config.dget("GroupRoleSynchronizationGroupsAndRolesToSync").children().forEach(dynamic ->
-                map.put(dynamic.key().convert().intoString(), dynamic.convert().intoString()));
+        Map<String, String> map = new HashMap<>();
+        getGroupSynchronizablesMulti().forEach((group, roleIds) -> {
+            if (!roleIds.isEmpty()) map.put(group, roleIds.get(0));
+        });
         return map;
+    }
+
+    /**
+     * @return the configured Minecraft group -> Discord role(s) synchronizations.
+     * <p>
+     * In {@code GroupRoleSynchronizationGroupsAndRolesToSync} a group can point to a single role id
+     * ({@code {"vip": "123"}}, the original format) or to a list of role ids that may belong to
+     * different Discord servers ({@code {"vip": ["123", "456"]}}).
+     */
+    public Map<String, List<String>> getGroupSynchronizablesMulti() {
+        Map<String, List<String>> map = new LinkedHashMap<>();
+        config.dget("GroupRoleSynchronizationGroupsAndRolesToSync").children().forEach(dynamic -> {
+            String group = dynamic.key().convert().intoString();
+            List<String> roleIds = new ArrayList<>();
+            if (dynamic.isList()) {
+                dynamic.children().forEach(child -> {
+                    String roleId = child.convert().intoString();
+                    if (roleId != null && !roleId.trim().isEmpty()) roleIds.add(roleId.trim());
+                });
+            } else {
+                String roleId = dynamic.convert().intoString();
+                if (roleId != null && !roleId.trim().isEmpty()) roleIds.add(roleId.trim());
+            }
+            map.put(group, roleIds);
+        });
+        return map;
+    }
+
+    /**
+     * @return the names/ids configured in {@code MinecraftDiscordAccountLinkedRoleNameToAddUserTo}.
+     * It can be a single value ({@code "Linked"}, the original format) or a list
+     * ({@code ["Linked", "123456789012345678"]}) to give a "linked" role in several Discord servers.
+     */
+    public List<String> getLinkedRoleResolvables() {
+        return getStringsOrList("MinecraftDiscordAccountLinkedRoleNameToAddUserTo");
+    }
+
+    /**
+     * Reads a config option that can either be a single value or a list of values.
+     * @return the (trimmed, non-blank) values, empty if the option is missing or empty
+     */
+    private List<String> getStringsOrList(String key) {
+        List<String> values = new ArrayList<>();
+        Dynamic option = config.dget(key);
+        if (!option.isPresent()) return values;
+
+        if (option.isList()) {
+            option.children().forEach(child -> {
+                String value = child.convert().intoString();
+                if (value != null && !value.trim().isEmpty()) values.add(value.trim());
+            });
+        } else {
+            String value = option.convert().intoString();
+            if (value != null && !value.trim().isEmpty()) values.add(value.trim());
+        }
+        return values;
+    }
+
+    /**
+     * @return whether {@code SynchronizationDiscordServers} was configured. When it isn't, the per-user features
+     * keep their original behaviour (the main Discord server only).
+     */
+    public boolean hasCustomSynchronizationGuilds() {
+        return !getStringsOrList("SynchronizationDiscordServers").isEmpty();
+    }
+
+    /**
+     * @return the Discord servers used for per-user synchronization (nicknames, bans, LuckPerms contexts):
+     * the ones listed in {@code SynchronizationDiscordServers}, or the main Discord server when none are configured.
+     */
+    public List<Guild> getSynchronizationGuilds() {
+        List<Guild> guilds = new ArrayList<>();
+        if (jda == null) return guilds;
+
+        for (String id : getStringsOrList("SynchronizationDiscordServers")) {
+            Guild guild = jda.getGuildById(id);
+            if (guild == null) {
+                debug("SynchronizationDiscordServers contains " + id + " but the bot isn't in a Discord server with that id");
+            } else if (!guilds.contains(guild)) {
+                guilds.add(guild);
+            }
+        }
+        if (guilds.isEmpty()) {
+            Guild mainGuild = getMainGuild();
+            if (mainGuild != null) guilds.add(mainGuild);
+        }
+        return guilds;
+    }
+
+    /**
+     * @return the user's member in the first synchronization Discord server they are in, null if none
+     */
+    public Member getSynchronizationMember(User user) {
+        if (user == null) return null;
+        for (Guild guild : getSynchronizationGuilds()) {
+            Member member = guild.getMember(user);
+            if (member != null) return member;
+        }
+        return null;
+    }
+
+    /**
+     * @return the user's effective (nick)name in the first synchronization Discord server they are in,
+     * or their username if they aren't in any
+     */
+    public String getSynchronizationEffectiveName(User user) {
+        Member member = getSynchronizationMember(user);
+        return member != null ? member.getEffectiveName() : user.getName();
+    }
+
+    /**
+     * @return the Discord roles given to a user when they link their account, one for each entry of
+     * {@code MinecraftDiscordAccountLinkedRoleNameToAddUserTo} that could be found (without duplicates).
+     * Each entry resolves to a single role, so use role ids to target a specific role in a specific Discord server.
+     */
+    public List<Role> getLinkedRoles() {
+        List<Role> roles = new ArrayList<>();
+        for (String resolvable : getLinkedRoleResolvables()) {
+            Role role = DiscordUtil.resolveRole(resolvable);
+            if (role == null) {
+                debug(Debug.ACCOUNT_LINKING, "Couldn't find \"account linked\" role " + resolvable);
+            } else if (!roles.contains(role)) {
+                roles.add(role);
+            }
+        }
+        return roles;
     }
 
     public Map<String, String> getCannedResponses() {
@@ -2272,13 +2406,14 @@ public class DiscordSRV extends JavaPlugin {
      */
     public boolean isGroupRoleSynchronizationEnabled(boolean checkPermissions) {
         if (checkPermissions && groupSynchronizationManager.getPermissions() == null) return false;
-        final Map<String, String> groupsAndRolesToSync = config.getMap("GroupRoleSynchronizationGroupsAndRolesToSync");
+        final Map<String, List<String>> groupsAndRolesToSync = getGroupSynchronizablesMulti();
         if (groupsAndRolesToSync.isEmpty()) return false;
-        for (Map.Entry<String, String> entry : groupsAndRolesToSync.entrySet()) {
+        for (Map.Entry<String, List<String>> entry : groupsAndRolesToSync.entrySet()) {
             final String group = entry.getKey();
             if (!group.isEmpty()) {
-                final String roleId = entry.getValue();
-                if (!(roleId.isEmpty() || roleId.replace("0", "").trim().isEmpty())) return true;
+                for (String roleId : entry.getValue()) {
+                    if (!(roleId.isEmpty() || roleId.replace("0", "").trim().isEmpty())) return true;
+                }
             }
         }
         return false;
