@@ -293,6 +293,10 @@ DiscordCannedResponses: {"!ip": "yourserveripchange.me", "!site": "http://yoursi
 #                         example: Notch
 #
 # MinecraftDiscordAccountLinkedRoleNameToAddUserTo: the name or id of a discord role to add a discord user to when they link their account
+#                                                   this can also be a list to give a role in several Discord servers (the bot has to be in all of them),
+#                                                   example: ["123456789012345678", "234567890123456789"]
+#                                                   each entry is a single role, so use role ids when the same role name exists in more than one server
+#                                                   when a linked user joins one of the servers they get the linked role of that server
 # MinecraftDiscordAccountLinkedAllowRelinkBySendingANewCode: allows sending a new code to the bot to unlink and relink with the new code
 # MinecraftDiscordAccountLinkedUsePM: link accounts using PMs
 # MinecraftDiscordAccountLinkedMessageDeleteSeconds: Time (in seconds) before deleting the message when linked in a text channel. Set to 0 if you do not want to delete the message.

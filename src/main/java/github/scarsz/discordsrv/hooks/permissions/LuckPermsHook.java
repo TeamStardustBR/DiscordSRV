@@ -141,24 +141,30 @@ public class LuckPermsHook implements PluginHook, net.luckperms.api.context.Cont
             consumer.accept(CONTEXT_SERVER_ID, guild.getId());
         }
 
-        Guild mainGuild = DiscordSRV.getPlugin().getMainGuild();
-        if (mainGuild == null) {
-            return;
-        }
-
-        Member member = mainGuild.getMemberById(userId);
-        if (member == null) {
-            return;
-        }
-
-        consumer.accept(CONTEXT_BOOSTING, Boolean.toString(member.getTimeBoosted() != null));
-
-        for (Role role : member.getRoles()) {
-            if (StringUtils.isBlank(role.getName())) {
+        // roles/boosting come from every synchronization Discord server the user is in (the main one by default)
+        boolean inAnyGuild = false;
+        boolean boosting = false;
+        for (Guild guild : DiscordSRV.getPlugin().getSynchronizationGuilds()) {
+            Member member = guild.getMemberById(userId);
+            if (member == null) {
                 continue;
             }
-            consumer.accept(CONTEXT_ROLE, role.getName());
-            consumer.accept(CONTEXT_ROLE_ID, role.getId());
+
+            inAnyGuild = true;
+            if (member.getTimeBoosted() != null) {
+                boosting = true;
+            }
+
+            for (Role role : member.getRoles()) {
+                if (StringUtils.isBlank(role.getName())) {
+                    continue;
+                }
+                consumer.accept(CONTEXT_ROLE, role.getName());
+                consumer.accept(CONTEXT_ROLE_ID, role.getId());
+            }
+        }
+        if (inAnyGuild) {
+            consumer.accept(CONTEXT_BOOSTING, Boolean.toString(boosting));
         }
 
     }
@@ -173,9 +179,8 @@ public class LuckPermsHook implements PluginHook, net.luckperms.api.context.Cont
         builder.add(CONTEXT_BOOSTING, "true");
         builder.add(CONTEXT_BOOSTING, "false");
 
-        Guild mainGuild = DiscordSRV.getPlugin().getMainGuild();
-        if (mainGuild != null) {
-            for (Role role : mainGuild.getRoles()) {
+        for (Guild guild : DiscordSRV.getPlugin().getSynchronizationGuilds()) {
+            for (Role role : guild.getRoles()) {
                 if (StringUtils.isBlank(role.getName())) {
                     continue;
                 }

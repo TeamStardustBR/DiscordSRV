@@ -122,27 +122,29 @@ public abstract class AbstractAccountLinkManager implements AccountLinkManager {
                     GroupSynchronizationManager.SyncCause.PLAYER_LINK
             );
         } else {
-            String roleName = DiscordSRV.config().getString("MinecraftDiscordAccountLinkedRoleNameToAddUserTo");
-            try {
-                Role roleToAdd = DiscordUtil.resolveRole(roleName);
-                if (roleToAdd != null) {
+            // the "account linked" role can be configured for several Discord servers
+            boolean anyLinkedRole = false;
+            for (Role roleToAdd : DiscordSRV.getPlugin().getLinkedRoles()) {
+                anyLinkedRole = true;
+                try {
                     Member member = roleToAdd.getGuild().getMemberById(discordId);
                     if (member != null) {
                         DiscordUtil.addRoleToMember(member, roleToAdd);
                     } else {
                         DiscordSRV.debug(Debug.ACCOUNT_LINKING, "Couldn't find member for " + offlinePlayer.getName() + " in " + roleToAdd.getGuild());
                     }
-                } else {
-                    DiscordSRV.debug(Debug.ACCOUNT_LINKING, "Couldn't find \"account linked\" role " + roleName + " to add to " + offlinePlayer.getName() + "'s linked Discord account");
+                } catch (Throwable t) {
+                    DiscordSRV.debug(Debug.ACCOUNT_LINKING, "Couldn't add \"account linked\" role " + roleToAdd + " due to exception: " + ExceptionUtils.getMessage(t));
                 }
-            } catch (Throwable t) {
-                DiscordSRV.debug(Debug.ACCOUNT_LINKING, "Couldn't add \"account linked\" role \"" + roleName + "\" due to exception: " + ExceptionUtils.getMessage(t));
+            }
+            if (!anyLinkedRole) {
+                DiscordSRV.debug(Debug.ACCOUNT_LINKING, "No \"account linked\" role found to add to " + offlinePlayer.getName() + "'s linked Discord account");
             }
         }
 
         // set user's discord nickname as their in-game name
         if (DiscordSRV.config().getBoolean("NicknameSynchronizationEnabled")) {
-            DiscordSRV.getPlugin().getNicknameUpdater().setNickname(DiscordUtil.getMemberById(discordId), offlinePlayer);
+            DiscordSRV.getPlugin().getNicknameUpdater().setNickname(discordId, offlinePlayer);
         }
     }
 
@@ -150,21 +152,23 @@ public abstract class AbstractAccountLinkManager implements AccountLinkManager {
         if (DiscordSRV.getPlugin().isGroupRoleSynchronizationEnabled()) {
             DiscordSRV.getPlugin().getGroupSynchronizationManager().removeSynchronizables(Bukkit.getOfflinePlayer(uuid));
         } else {
-            try {
-                // remove user from linked role
-                Role role = DiscordUtil.resolveRole(DiscordSRV.config().getString("MinecraftDiscordAccountLinkedRoleNameToAddUserTo"));
-                if (role != null) {
+            // remove user from the linked role(s), in every Discord server they are configured for
+            boolean anyLinkedRole = false;
+            for (Role role : DiscordSRV.getPlugin().getLinkedRoles()) {
+                anyLinkedRole = true;
+                try {
                     Member member = role.getGuild().getMemberById(discordId);
                     if (member != null) {
                         role.getGuild().removeRoleFromMember(member, role).queue();
                     } else {
-                        DiscordSRV.debug(Debug.ACCOUNT_LINKING, "Couldn't remove \"linked\" role from null member: " + uuid);
+                        DiscordSRV.debug(Debug.ACCOUNT_LINKING, "Couldn't remove \"linked\" role " + role + " from null member: " + uuid);
                     }
-                } else {
-                    DiscordSRV.debug(Debug.ACCOUNT_LINKING, "Couldn't remove user from null \"linked\" role");
+                } catch (Throwable t) {
+                    DiscordSRV.debug(Debug.ACCOUNT_LINKING, "Failed to remove \"linked\" role " + role + " from [" + uuid + ":" + discordId + "] during unlink: " + ExceptionUtils.getMessage(t));
                 }
-            } catch (Throwable t) {
-                DiscordSRV.debug(Debug.ACCOUNT_LINKING, "Failed to remove \"linked\" role from [" + uuid + ":" + discordId + "] during unlink: " + ExceptionUtils.getMessage(t));
+            }
+            if (!anyLinkedRole) {
+                DiscordSRV.debug(Debug.ACCOUNT_LINKING, "Couldn't remove user from null \"linked\" role");
             }
         }
     }

@@ -24,9 +24,12 @@ import github.scarsz.discordsrv.Debug;
 import github.scarsz.discordsrv.DiscordSRV;
 import github.scarsz.discordsrv.util.LangUtil;
 import github.scarsz.discordsrv.util.SchedulerUtil;
+import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.events.guild.GuildBanEvent;
 import net.dv8tion.jda.api.events.guild.GuildUnbanEvent;
+import net.dv8tion.jda.api.exceptions.ErrorResponseException;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
+import net.dv8tion.jda.api.requests.ErrorResponse;
 import org.apache.commons.lang3.StringUtils;
 import org.bukkit.BanList;
 import org.bukkit.Bukkit;
@@ -34,13 +37,22 @@ import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 
 import java.util.Date;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 
 public class DiscordBanListener extends ListenerAdapter {
 
     @SuppressWarnings("deprecation") // something something paper component
     @Override
     public void onGuildBan(GuildBanEvent event) {
+        if (!isSynchronizationGuild(event.getGuild())) {
+            DiscordSRV.debug(Debug.BAN_SYNCHRONIZATION, "Not handling ban for user " + event.getUser() + " because " + event.getGuild() + " isn't one of the SynchronizationDiscordServers");
+            return;
+        }
+
         UUID linkedUuid = DiscordSRV.getPlugin().getAccountLinkManager().getUuid(event.getUser().getId());
         if (linkedUuid == null) {
             DiscordSRV.debug(Debug.BAN_SYNCHRONIZATION, "Not handling ban for user " + event.getUser() + " because they didn't have a linked account");
@@ -68,6 +80,11 @@ public class DiscordBanListener extends ListenerAdapter {
 
     @Override
     public void onGuildUnban(GuildUnbanEvent event) {
+        if (!isSynchronizationGuild(event.getGuild())) {
+            DiscordSRV.debug(Debug.BAN_SYNCHRONIZATION, "Not handling unban for user " + event.getUser() + " because " + event.getGuild() + " isn't one of the SynchronizationDiscordServers");
+            return;
+        }
+
         UUID linkedUuid = DiscordSRV.getPlugin().getAccountLinkManager().getUuid(event.getUser().getId());
         if (linkedUuid == null) {
             DiscordSRV.debug(Debug.BAN_SYNCHRONIZATION, "Not handling unban for user " + event.getUser() + " because they didn't have a linked account");
@@ -83,9 +100,54 @@ public class DiscordBanListener extends ListenerAdapter {
         }
 
         String playerName = offlinePlayer.getName();
+        if (StringUtils.isBlank(playerName)) return; //this literally should not happen but intellij likes bitching about not null checking
 
-        if (StringUtils.isNotBlank(playerName)) //this literally should not happen but intellij likes bitching about not null checking
+        // with several synchronization Discord servers the player stays banned while any of the others still bans them
+        List<Guild> otherGuilds = DiscordSRV.getPlugin().hasCustomSynchronizationGuilds()
+                ? DiscordSRV.getPlugin().getSynchronizationGuilds().stream().filter(guild -> !guild.equals(event.getGuild())).collect(Collectors.toList())
+                : java.util.Collections.<Guild>emptyList();
+        if (otherGuilds.isEmpty()) {
             Bukkit.getBanList(BanList.Type.NAME).pardon(playerName);
+            return;
+        }
+
+        String discordId = event.getUser().getId();
+        AtomicInteger pending = new AtomicInteger(otherGuilds.size());
+        AtomicBoolean stillBanned = new AtomicBoolean(false);
+        Runnable checked = () -> {
+            if (pending.decrementAndGet() > 0) return;
+            if (stillBanned.get()) {
+                DiscordSRV.debug(Debug.BAN_SYNCHRONIZATION, "Not pardoning " + playerName + " because " + discordId + " is still banned in another synchronization Discord server");
+                return;
+            }
+            Bukkit.getBanList(BanList.Type.NAME).pardon(playerName);
+        };
+        for (Guild otherGuild : otherGuilds) {
+            otherGuild.retrieveBanById(discordId).queue(
+                    ban -> {
+                        stillBanned.set(true);
+                        checked.run();
+                    },
+                    failure -> {
+                        boolean notBanned = failure instanceof ErrorResponseException
+                                && ((ErrorResponseException) failure).getErrorResponse() == ErrorResponse.UNKNOWN_BAN;
+                        if (!notBanned) {
+                            // couldn't tell, so keep the ban rather than lifting it by mistake
+                            stillBanned.set(true);
+                            DiscordSRV.debug(Debug.BAN_SYNCHRONIZATION, "Failed to check if " + discordId + " is banned in " + otherGuild + ": " + failure.getMessage());
+                        }
+                        checked.run();
+                    }
+            );
+        }
+    }
+
+    /**
+     * Without SynchronizationDiscordServers every Discord server counts (the original behaviour).
+     */
+    private static boolean isSynchronizationGuild(Guild guild) {
+        return !DiscordSRV.getPlugin().hasCustomSynchronizationGuilds()
+                || DiscordSRV.getPlugin().getSynchronizationGuilds().contains(guild);
     }
 
 }

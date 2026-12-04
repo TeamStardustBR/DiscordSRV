@@ -97,7 +97,7 @@ public class PlayerJoinLeaveListener implements Listener {
         if (DiscordSRV.config().getBoolean("NicknameSynchronizationEnabled")) {
             SchedulerUtil.runTaskAsynchronously(DiscordSRV.getPlugin(), () -> {
                 final String discordId = DiscordSRV.getPlugin().getAccountLinkManager().getDiscordId(player.getUniqueId());
-                DiscordSRV.getPlugin().getNicknameUpdater().setNickname(DiscordUtil.getMemberById(discordId), player);
+                DiscordSRV.getPlugin().getNicknameUpdater().setNickname(discordId, player);
             });
         }
     }

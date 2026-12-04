@@ -105,6 +105,7 @@ public class DebugUtil {
                     "   console channel: " + DiscordSRV.getPlugin().getConsoleChannel(),
                     "   main chat channel: " + DiscordSRV.getPlugin().getMainChatChannel() + " -> " + DiscordSRV.getPlugin().getMainTextChannel(),
                     "   main guild: " + DiscordSRV.getPlugin().getMainGuild(),
+                    "   synchronization guilds: " + DiscordSRV.getPlugin().getSynchronizationGuilds() + (DiscordSRV.getPlugin().hasCustomSynchronizationGuilds() ? "" : " (SynchronizationDiscordServers not set, using the main guild)"),
                     "Environmental variables:",
                     "   discord main guild roles: " + (DiscordSRV.getPlugin().getMainGuild() == null ? "invalid main guild" : DiscordSRV.getPlugin().getMainGuild().getRoles().stream().map(Role::toString).collect(Collectors.toList())),
                     "   discord server owner: " + (DiscordSRV.getPlugin().getMainGuild() == null ? "invalid main guild" : DiscordSRV.getPlugin().getMainGuild().getOwner()),
@@ -314,11 +315,11 @@ public class DebugUtil {
             messages.add(new Message(Message.Type.CONSOLE_AND_CHAT_SAME_CHANNEL));
         }
 
-        String roleName = DiscordSRV.config().getStringElse("MinecraftDiscordAccountLinkedRoleNameToAddUserTo", null);
-        if (DiscordUtil.getJda() != null && roleName != null) {
+        if (DiscordUtil.getJda() != null && !DiscordSRV.getPlugin().getLinkedRoleResolvables().isEmpty()) {
             try {
-                Role role = DiscordUtil.resolveRole(roleName);
-                if (role != null && DiscordSRV.getPlugin().getGroupSynchronizables().values().stream().anyMatch(roleId -> roleId.equals(role.getId()))) {
+                Set<String> syncedRoleIds = new HashSet<>();
+                DiscordSRV.getPlugin().getGroupSynchronizablesMulti().values().forEach(syncedRoleIds::addAll);
+                if (DiscordSRV.getPlugin().getLinkedRoles().stream().anyMatch(role -> syncedRoleIds.contains(role.getId()))) {
                     messages.add(new Message(Message.Type.LINKED_ROLE_GROUP_SYNC));
                 }
             } catch (Throwable ignored) {}

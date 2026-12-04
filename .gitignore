@@ -17,3 +17,6 @@ craftbukkit.jar
 
 # run-paper gradle plugin
 run/
+
+# local build log
+compilar-log.txt

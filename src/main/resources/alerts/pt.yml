@@ -1,0 +1,123 @@
+# Este é um recurso /avançado/ do DiscordSRV que permite enviar mensagens ao Discord quando um evento do jogo acontece
+# ou quando um comando é executado. Você vai precisar de conhecimento prático sobre como funcionam os eventos do Bukkit e suas propriedades.
+# Se você não tem certeza do que está fazendo aqui, talvez peça ajuda a um desenvolvedor ou entre no nosso servidor de suporte @ discordsrv.com/discord
+# Fez algo que quer compartilhar? Você pode fazer isso no fórum #alerts do nosso servidor do Discord (convite acima)
+#
+# Consulte o javadoc da API do Bukkit para achar eventos e propriedades para usar:
+#  https://hub.spigotmc.org/javadocs/bukkit
+# Recursos úteis para aprender a usar SpEL:
+#  https://docs.spring.io/spring/docs/4.2.x/spring-framework-reference/html/expressions.html
+#  https://dzone.com/articles/learn-spring-expression-language-with-examples
+#
+# Você pode usar os seguintes placeholders:
+#  {tps} - TPS do servidor
+#  {time} - hora formatada
+#  {date} - data formatada
+#  {name} - se o alerta é de um evento de jogador, o nome do jogador
+#  {ping} - se o alerta é de um evento de jogador, o ping do jogador
+#  {username} - se o alerta é de um evento de jogador, o nome de usuário do jogador
+#  {displayname} - se o alerta é de um evento de jogador, o nome de exibição do jogador
+#  {usernamenoescapes} - se o alerta é de um evento de jogador, o nome de usuário do jogador sem escapar o formato do discord (para uso em código inline e blocos de código)
+#  {displaynamenoescapes} - se o alerta é de um evento de jogador, o nome de exibição do jogador sem escapar o formato do discord (para uso em código inline e blocos de código)
+#  {world} - se o alerta é de um evento de jogador, o mundo em que o jogador está
+#  {embedavatarurl} - se o alerta é de um evento de jogador, a url do avatar da cabeça do jogador; senão, a url do avatar do bot
+#  {botavatarurl} - a url do avatar do bot
+#  {botname} - o nome do bot
+#  %placeholder% - qualquer placeholder do PlaceholderAPI; só dá para usar os de jogador quando o alerta é de um evento de jogador
+#
+# Você também pode usar expressões SpEL com ${expressão...}, como por exemplo...
+#  - Pegar o IP de um jogador: ${#player.address.address.hostAddress}
+#  - Pegar o modo de jogo de um jogador: ${#player.gameMode.name()}
+#  - Pegar o ID da conta do Discord vinculada de um jogador: ${#discordsrv.accountLinkManager.getDiscordId(#player.uniqueId)}
+#  - Pegar o número de jogadores online: ${#server.onlinePlayers.size()}
+#  - Pegar o status da conexão do DiscordSRV com o Discord: ${#jda.status.name()}
+#  - Verificar se um jogador está em um mundo específico: ${#player.world.name == 'world_the_end'}
+#  - Verificar se é dia no mundo em que o jogador está: ${#player.world.time > 0 && #player.world.time < 13000}
+#  Você pode usar os seguintes placeholders de expressão, como visto acima:
+#   #plugins.<plugin> - a instância do plugin indicado, null se não existir
+#   #event - o evento que está disparando o alerta, se este alerta é de evento
+#   #server - a instância do servidor da API do Bukkit, equivalente a Bukkit#getServer
+#   #discordsrv - a instância do plugin DiscordSRV
+#   #player - o jogador a quem o evento se refere, se for um evento ou comando de jogador
+#   #sender - quem executou o comando, se este alerta é de comando
+#   #command - o comando completo, sem a barra inicial, se este alerta é de comando
+#   #args - os argumentos do comando, se este alerta é de comando
+#   #allArgs - os argumentos do comando como uma só string, se este alerta é de comando
+#   #channel - o canal de destino deste alerta
+#   #jda - a instância do JDA do DiscordSRV, que ele usa para se comunicar com o Discord
+#
+# Sintaxe/padrões:
+#  - Trigger: <nome do evento ou /comando>
+#    Async: true # opcional, o padrão é true, quase nunca é preciso mudar
+#    Conditions:
+#      - propriedade == < > <= >= valor etc
+#    Channel: <nome do canal do discordsrv>
+#    IgnoreCancelled: true # só para alertas de evento
+#    Content: ""
+#    Webhook:
+#      Enabled: false
+#      AvatarUrl: "{botavatarurl}"
+#      Name: "{botname}"
+#    Embed:
+#      Enabled: true
+#      Color: "#00ff00" # aceita um código de cor hexadecimal (ex. "#ffffff") ou um inteiro rgb (ex. 0)
+#      Author:
+#        ImageUrl: "{embedavatarurl}"
+#        Name: "{username} fez... alguma coisa."
+#        Url: ""
+#      ThumbnailUrl: ""
+#      Title:
+#        Text: ""
+#        Url: ""
+#      Description: ""
+#      Fields: [] # o formato é "título;valor;inline" (ex. "Quem entrou?;%displayname%;true") ou "blank" para adicionar um campo em branco
+#      ImageUrl: ""
+#      Footer:
+#        Text: ""
+#        IconUrl: ""
+#      Timestamp: false # coloque true para usar a hora em que a mensagem foi enviada, ou um timestamp epoch para uma hora específica (https://www.epochconverter.com/)
+#
+Alerts:
+  # Exemplo de config para enviar mensagens ao canal "fish" do DiscordSRV quando um jogador pesca um peixe com sucesso
+  #- Trigger: org.bukkit.event.player.PlayerFishEvent
+  #  Channel: fish
+  #  Conditions:
+  #    - state.name() == 'CAUGHT_FISH'
+  #  Embed:
+  #    Color: "#00ff00"
+  #    Author:
+  #      ImageUrl: "{embedavatarurl}"
+  #      Name: "{name} pescou um(a) ${caught.itemStack.type.name()}!"
+
+  # Exemplo de config para enviar mensagens do anti-cheat Matrix
+  #- Trigger: me.rerere.matrix.api.events.PlayerViolationEvent
+  #  Channel: matrix
+  #  Conditions:
+  #    - violations >= 5 # não envia eventos de jogadores com < 5 violações
+  #  Embed:
+  #    Color: "#ff0000"
+  #    Author:
+  #      ImageUrl: "{embedavatarurl}"
+  #      Name: "{username} falhou na verificação ${hackType.name().toLowerCase()} | ${component} | vl:${violations} ping:${player.handle.ping} tps:{tps}"
+
+  # Exemplo de config para enviar mensagens de /gamemode
+  #- Trigger: /gamemode
+  #  Channel: gamemode
+  #  Conditions:
+  #    - '#player.hasPermission("minecraft.command.gamemode") == true'
+  #  Embed:
+  #    Color: "#ff0000"
+  #    Author:
+  #      ImageUrl: "{embedavatarurl}"
+  #      Name: "{username} mudou o modo de jogo para ${#args.get(0)}"
+
+  # Exemplo de config para enviar comandos /me
+  #- Trigger: /me
+  #  Channel: me
+  #  Conditions:
+  #    - '#player.hasPermission("minecraft.command.me") == true || #player.hasPermission("essentials.me") == true'
+  #  Embed:
+  #    Color: "#00ff00"
+  #    Author:
+  #      ImageUrl: "{embedavatarurl}"
+  #      Name: "* {username} ${#allArgs}"

@@ -101,15 +101,20 @@ public class DiscordAccountLinkListener extends ListenerAdapter {
         // add linked role and nickname back to people when they rejoin the server
         UUID uuid = DiscordSRV.getPlugin().getAccountLinkManager().getUuid(event.getUser().getId());
         if (uuid != null) {
-            Role roleToAdd = DiscordUtil.resolveRole(DiscordSRV.config().getString("MinecraftDiscordAccountLinkedRoleNameToAddUserTo"));
-            if (roleToAdd == null || roleToAdd.getGuild().equals(member.getGuild())) {
-                if (roleToAdd != null) DiscordUtil.addRoleToMember(member, roleToAdd);
-                else DiscordSRV.debug(Debug.GROUP_SYNC, "Couldn't add user to null role");
-            } else {
-                DiscordSRV.debug(Debug.GROUP_SYNC, "Not adding role to member upon guild join due to the guild being different! (" + roleToAdd.getGuild() + " / " + member.getGuild() + ")");
+            boolean addedLinkedRole = false;
+            for (Role roleToAdd : DiscordSRV.getPlugin().getLinkedRoles()) {
+                // only the linked role(s) that belong to the server that was just joined
+                if (roleToAdd.getGuild().equals(member.getGuild())) {
+                    DiscordUtil.addRoleToMember(member, roleToAdd);
+                    addedLinkedRole = true;
+                }
+            }
+            if (!addedLinkedRole) {
+                DiscordSRV.debug(Debug.GROUP_SYNC, "No linked role to add to " + member + " upon joining " + member.getGuild());
             }
 
-            if (DiscordSRV.config().getBoolean("NicknameSynchronizationEnabled")) {
+            if (DiscordSRV.config().getBoolean("NicknameSynchronizationEnabled")
+                    && (!DiscordSRV.getPlugin().hasCustomSynchronizationGuilds() || DiscordSRV.getPlugin().getSynchronizationGuilds().contains(member.getGuild()))) {
                 OfflinePlayer player = Bukkit.getOfflinePlayer(uuid);
                 DiscordSRV.getPlugin().getNicknameUpdater().setNickname(member, player);
             }

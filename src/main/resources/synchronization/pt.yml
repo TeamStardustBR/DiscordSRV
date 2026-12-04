@@ -1,0 +1,70 @@
+# Servidores do Discord usados na sincronização por usuário: apelidos, banimentos e os contextos do LuckPerms
+# A sincronização de grupo <-> cargo não precisa disto, ela funciona com os servidores aos quais os IDs de cargo configurados pertencem
+#
+# SynchronizationDiscordServers: lista de IDs de servidores do Discord; o bot precisa estar em todos eles
+#                                exemplo: ["123456789012345678", "234567890123456789"]
+#                                deixe vazia ([]) para o comportamento original: só o servidor principal é usado
+#                                banimentos: quando definida, banimentos em qualquer um desses servidores são sincronizados e o banimento
+#                                no Minecraft só é removido quando o usuário não estiver banido em nenhum deles
+#
+SynchronizationDiscordServers: []
+
+# Sincronização de apelidos Minecraft -> Discord
+# Pode ser controlada por jogador com a permissão 'discordsrv.nicknamesync' (concedida por padrão)
+#
+# NicknameSynchronizationEnabled: se o apelido do usuário do discord deve ser definido automaticamente com o formato de apelido
+# NicknameSynchronizationCycleTime: minutos entre as execuções repetidas da sincronização para todos os jogadores online
+# NicknameSynchronizationFormat: o formato do apelido (lembre que não deve passar de 32 caracteres)
+# %displayname%:            nome de exibição do jogador
+#                             exemplo: Jeb
+# %username%:               nome de usuário do jogador
+#                             exemplo: Jeb_
+# %discord_name%:           nome de usuário do jogador no discord
+#                             exemplo: Jeb
+# %discord_discriminator%:  discriminador do jogador no discord
+#                             exemplo: 4988
+# Os placeholders do PlaceholderAPI são suportados nos valores
+#
+NicknameSynchronizationEnabled: false
+NicknameSynchronizationCycleTime: 3
+NicknameSynchronizationFormat: "%displayname%"
+
+# Sincronização de grupo do Minecraft <-> cargo do Discord
+# Requer o Vault
+#
+# GroupRoleSynchronizationGroupsAndRolesToSync: os cargos/grupos que você quer sincronizados entre o Discord e o Minecraft
+#                                               {"NOME_DO_GRUPO_MC": "ID_DO_CARGO_DISCORD"} é o formato a seguir ao adicionar mais pares grupo/cargo
+#                                               para pegar os IDs dos cargos do seu servidor do Discord, use "/discord debug" e olhe a primeira seção
+#                                               Um grupo também pode apontar para VÁRIOS cargos, inclusive de servidores do Discord diferentes
+#                                               (o bot precisa estar em todos): {"NOME_DO_GRUPO_MC": ["ID_CARGO_NO_SERVIDOR_A", "ID_CARGO_NO_SERVIDOR_B"]}
+#                                               Minecraft -> Discord: todos os cargos listados seguem o grupo
+#                                               Discord -> Minecraft: o jogador fica no grupo se tiver QUALQUER UM dos cargos listados
+# GroupRoleSynchronizationMinecraftIsAuthoritative: se mudanças de grupo no Minecraft prevalecem sobre mudanças de cargo no Discord
+# GroupRoleSynchronizationOneWay: se a sincronização é só em uma direção; a direção depende do valor
+#                                 de GroupRoleSynchronizationMinecraftIsAuthoritative.
+# GroupRoleSynchronizationEnableDenyPermission: se as permissões discordsrv.sync.deny.<grupo> estão ativadas
+# GroupRoleSynchronizationPrimaryGroupOnly: se true, só o grupo primário do jogador conta na sincronização;
+#                                           senão, a sincronização conta todos os grupos em que o jogador está, inclusive grupos pai
+# GroupRoleSynchronizationOnLink: se deve ressincronizar quando um jogador vincula a conta
+# GroupRoleSynchronizationCycleTime: minutos entre as execuções repetidas da sincronização para todos os jogadores online
+# GroupRoleSynchronizationCycleCompletely: se as sincronizações em ciclo devem sincronizar todos os membros dos servidores do Discord do bot
+#
+GroupRoleSynchronizationGroupsAndRolesToSync: {"trusted": "000000000000000000", "vip": "000000000000000000"}
+GroupRoleSynchronizationMinecraftIsAuthoritative: true
+GroupRoleSynchronizationOneWay: false
+GroupRoleSynchronizationEnableDenyPermission: false
+GroupRoleSynchronizationPrimaryGroupOnly: false
+GroupRoleSynchronizationOnLink: true
+GroupRoleSynchronizationCycleTime: 5
+GroupRoleSynchronizationCycleCompletely: false
+
+# Sincronização de banimentos
+# Quando um jogador é banido no servidor e tem uma conta do Discord vinculada, você pode opcionalmente banir no servidor do Discord e vice-versa
+#
+# BanSynchronizationDiscordToMinecraft: se pessoas devem ser banidas no servidor Minecraft quando forem banidas do servidor do Discord
+# BanSynchronizationDiscordToMinecraftReason: a mensagem usada como motivo do banimento de jogadores no servidor Minecraft
+# BanSynchronizationMinecraftToDiscord: se pessoas devem ser banidas no servidor do Discord quando forem banidas do servidor Minecraft
+#
+BanSynchronizationDiscordToMinecraft: false
+BanSynchronizationDiscordToMinecraftReason: "&cVocê foi banido do servidor por tempo indeterminado porque foi banido no nosso servidor do Discord."
+BanSynchronizationMinecraftToDiscord: false

@@ -1,0 +1,31 @@
+# Este é o arquivo de configuração do módulo de voz do DiscordSRV.
+# É um recurso experimental. Algumas coisas podem não funcionar direito.
+# Se você for testar este módulo, por favor envie seu feedback sobre qualquer
+# problema no nosso Discord. https://discordsrv.com/discord
+#
+
+# Se o recurso de chat de voz por proximidade do DiscordSRV deve ser ativado
+# Você precisa reiniciar o servidor depois de mudar esta opção
+Voice enabled: false
+# Quantidade de ticks entre as atualizações de rede
+Tick speed: 5
+# A categoria principal em que o módulo de voz vai criar/apagar/mover canais de voz
+# Nenhum canal além do canal de lobby (abaixo) deve ficar nesta categoria
+Voice category: 000000000000000000
+# O canal de lobby (dentro da categoria de voz) para onde as pessoas serão movidas
+# quando não estiverem ao alcance de nenhuma rede. É também o canal em que as pessoas
+# entram para se conectar à rede de voz por proximidade.
+Lobby channel: 000000000000000000
+# Silencia os usuários no lobby que têm as permissões Falar e Silenciar Outros no lobby
+Mute users who bypass speak permissions in the lobby: true
+
+Network:
+  # Distância máxima entre jogadores para que fiquem conectados
+  Vertical Strength: 40
+  Horizontal Strength: 80
+  # Depois que um jogador entra em uma rede, ele pode ficar a
+  # força + queda blocos de distância antes de ser desconectado
+  Falloff: 5
+  # Se os canais da rede de voz ficam visíveis para todos, até para quem não está conectado
+  # Ajuda os jogadores a saber se as pessoas estão realmente usando a rede de voz no momento
+  Channels are visible: false
